@@ -1,8 +1,9 @@
+
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useStore } from '../context/StoreContext';
 
-const RATE_PCT = 0.1; // Fixed 10%
+const RATE_PCT = 0.1;
 
 const PAYMENT_BADGE = {
   Done: 'bg-emerald-100 text-emerald-800 border-emerald-200',
@@ -24,12 +25,15 @@ const STATUS_BADGE = {
 function getExactPaymentState(load) {
   const raw = String(load?.paymentStatus ?? load?.payment_status ?? '').trim();
   if (!raw) return 'Pending';
+
   const lower = raw.toLowerCase();
+
   if (lower === 'done') return 'Done';
   if (lower === 'complete' || lower === 'completed') return 'Complete';
   if (lower === 'paid') return 'Paid';
   if (lower === 'cancel' || lower === 'cancelled') return 'Cancel';
   if (lower === 'pending') return 'Pending';
+
   return raw;
 }
 
@@ -38,7 +42,13 @@ function isPaidBucket(state) {
   return lower === 'done' || lower === 'complete' || lower === 'paid';
 }
 
-function getCustomerComment(loadsCount, paidPrice, pendingPrice) {
+function clampPct(value) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) return 0;
+  return Math.min(parsed, 100);
+}
+
+function getCustomerComment(loadsCount, paidTenPct, pendingTenPct) {
   if (loadsCount === 0) {
     return {
       tag: 'No Loads',
@@ -46,20 +56,23 @@ function getCustomerComment(loadsCount, paidPrice, pendingPrice) {
       text: 'Abhi koi load assign nahi hua.',
     };
   }
-  if (pendingPrice > 0 && paidPrice === 0) {
+
+  if (pendingTenPct > 0 && paidTenPct === 0) {
     return {
       tag: 'Pending',
       tone: 'border-orange-200 bg-orange-50 text-orange-900',
       text: 'Sab loads Pending mein hain—payment follow-up karo.',
     };
   }
-  if (paidPrice > 0 && pendingPrice === 0) {
+
+  if (paidTenPct > 0 && pendingTenPct === 0) {
     return {
       tag: 'Cleared',
       tone: 'border-emerald-200 bg-emerald-50 text-emerald-800',
       text: `${loadsCount} loads clear (Done/Complete).`,
     };
   }
+
   return {
     tag: 'Active',
     tone: 'border-teal-200 bg-teal-50 text-[#0f766e]',
@@ -69,13 +82,20 @@ function getCustomerComment(loadsCount, paidPrice, pendingPrice) {
 
 export default function PerformancePage() {
   const { loads = [], carriers = [] } = useStore();
+
   const [customers, setCustomers] = useState([]);
   const [loadingCustomers, setLoadingCustomers] = useState(true);
   const [error, setError] = useState('');
   const [searchCustomer, setSearchCustomer] = useState('');
-  const [paymentTab, setPaymentTab] = useState('All'); // All | Paid | Pending
+
+  const [subPctInput, setSubPctInput] = useState('20');
+
+  const [paymentTab, setPaymentTab] = useState('All');
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [selectedLoadId, setSelectedLoadId] = useState('');
+
+  const subPct = useMemo(() => clampPct(subPctInput), [subPctInput]);
+  const subFactor = subPct / 100;
 
   useEffect(() => {
     fetchCustomers();
@@ -84,6 +104,7 @@ export default function PerformancePage() {
   async function fetchCustomers() {
     setLoadingCustomers(true);
     setError('');
+
     const { data, error: err } = await supabase
       .from('customers')
       .select('*')
@@ -95,19 +116,27 @@ export default function PerformancePage() {
     } else {
       setCustomers(data || []);
     }
+
     setLoadingCustomers(false);
   }
 
   const activeLoads = useMemo(
-    () => loads.filter((l) => String(l.status || '').toLowerCase() !== 'cancelled'),
+    () => loads.filter(
+      (l) => String(l.status || '').toLowerCase() !== 'cancelled'
+    ),
     [loads]
   );
 
   const carrierMap = useMemo(() => {
     const map = new Map();
+
     for (const c of carriers) {
-      map.set(String(c.id), c.carrierName || c.company || `Carrier #${c.id}`);
+      map.set(
+        String(c.id),
+        c.carrierName || c.company || `Carrier #${c.id}`
+      );
     }
+
     return map;
   }, [carriers]);
 
@@ -118,58 +147,86 @@ export default function PerformancePage() {
 
       const bookedLoads = activeLoads.filter((l) => {
         const loadCustId = l.customerId ?? l.customer_id;
-        const loadCustName = String(l.customerName ?? l.customer_name ?? '')
-          .trim()
-          .toLowerCase();
+
+        const loadCustName = String(
+          l.customerName ?? l.customer_name ?? ''
+        ).trim().toLowerCase();
+
         return (
-          (loadCustId !== undefined && loadCustId !== null && String(loadCustId) === custId) ||
+          (loadCustId !== undefined &&
+            loadCustId !== null &&
+            String(loadCustId) === custId) ||
           (custName && loadCustName === custName)
         );
       });
 
       let totalPrice = 0;
       let totalTenPct = 0;
+      let totalSubFromTen = 0;
+
       let paidPrice = 0;
       let pendingPrice = 0;
+
       let paidTenPct = 0;
       let pendingTenPct = 0;
+
+      let paidSubFromTen = 0;
+      let pendingSubFromTen = 0;
+
       let paidCount = 0;
       let pendingCount = 0;
 
       const loadRows = bookedLoads.map((l) => {
-        const price = Number(l.rate ?? l.customerRate ?? l.customer_rate ?? 0);
+        const price = Number(
+          l.rate ?? l.customerRate ?? l.customer_rate ?? 0
+        );
+
         const tenPct = price * RATE_PCT;
+        const subFromTen = tenPct * subFactor;
+
         const paymentState = getExactPaymentState(l);
         const inPaidBucket = isPaidBucket(paymentState);
         const bucket = inPaidBucket ? 'Paid' : 'Pending';
 
         totalPrice += price;
         totalTenPct += tenPct;
+        totalSubFromTen += subFromTen;
 
         if (inPaidBucket) {
           paidCount += 1;
           paidPrice += price;
           paidTenPct += tenPct;
+          paidSubFromTen += subFromTen;
         } else {
           pendingCount += 1;
           pendingPrice += price;
           pendingTenPct += tenPct;
+          pendingSubFromTen += subFromTen;
         }
 
         return {
           load: l,
           price,
           tenPct,
+          subFromTen,
           paymentState,
           bucket,
+
           paidPrice: inPaidBucket ? price : 0,
           pendingPrice: inPaidBucket ? 0 : price,
+
           paidTenPct: inPaidBucket ? tenPct : 0,
           pendingTenPct: inPaidBucket ? 0 : tenPct,
+
+          paidSubFromTen: inPaidBucket ? subFromTen : 0,
+          pendingSubFromTen: inPaidBucket ? 0 : subFromTen,
+
           carrierName:
             l.carrierName ||
             l.carrier_name ||
-            carrierMap.get(String(l.carrierId ?? l.carrier_id ?? '')) ||
+            carrierMap.get(
+              String(l.carrierId ?? l.carrier_id ?? '')
+            ) ||
             'Unassigned',
         };
       });
@@ -183,24 +240,37 @@ export default function PerformancePage() {
         pendingCount,
         totalPrice,
         totalTenPct,
+        totalSubFromTen,
         paidPrice,
         pendingPrice,
         paidTenPct,
         pendingTenPct,
+        paidSubFromTen,
+        pendingSubFromTen,
       };
     });
 
     return rows
       .map((c) => ({
         ...c,
-        comment: getCustomerComment(c.loadsCount, c.paidPrice, c.pendingPrice),
+        comment: getCustomerComment(
+          c.loadsCount,
+          c.paidTenPct,
+          c.pendingTenPct
+        ),
       }))
-      .sort((a, b) => b.loadsCount - a.loadsCount || b.totalPrice - a.totalPrice);
-  }, [customers, activeLoads, carrierMap]);
+      .sort(
+        (a, b) =>
+          b.loadsCount - a.loadsCount ||
+          b.totalPrice - a.totalPrice
+      );
+  }, [customers, activeLoads, carrierMap, subFactor]);
 
   const filteredCustomers = useMemo(() => {
     const q = searchCustomer.trim().toLowerCase();
+
     if (!q) return customerRows;
+
     return customerRows.filter(
       (c) =>
         String(c.name || '').toLowerCase().includes(q) ||
@@ -216,14 +286,24 @@ export default function PerformancePage() {
   }, [customerRows, selectedCustomerId]);
 
   const selectedCustomer = useMemo(
-    () => customerRows.find((c) => c.id === selectedCustomerId) || customerRows[0] || null,
+    () =>
+      customerRows.find((c) => c.id === selectedCustomerId) ||
+      customerRows[0] ||
+      null,
     [customerRows, selectedCustomerId]
   );
 
   const visibleLoadRows = useMemo(() => {
     const list = selectedCustomer?.loadRows || [];
-    if (paymentTab === 'Paid') return list.filter((r) => r.bucket === 'Paid');
-    if (paymentTab === 'Pending') return list.filter((r) => r.bucket === 'Pending');
+
+    if (paymentTab === 'Paid') {
+      return list.filter((r) => r.bucket === 'Paid');
+    }
+
+    if (paymentTab === 'Pending') {
+      return list.filter((r) => r.bucket === 'Pending');
+    }
+
     return list;
   }, [selectedCustomer, paymentTab]);
 
@@ -232,7 +312,11 @@ export default function PerformancePage() {
       setSelectedLoadId('');
       return;
     }
-    const exists = visibleLoadRows.some((r) => String(r.load.id) === String(selectedLoadId));
+
+    const exists = visibleLoadRows.some(
+      (r) => String(r.load.id) === String(selectedLoadId)
+    );
+
     if (!exists) {
       setSelectedLoadId(String(visibleLoadRows[0].load.id));
     }
@@ -240,7 +324,9 @@ export default function PerformancePage() {
 
   const activeLoadRow = useMemo(
     () =>
-      visibleLoadRows.find((r) => String(r.load.id) === String(selectedLoadId)) ||
+      visibleLoadRows.find(
+        (r) => String(r.load.id) === String(selectedLoadId)
+      ) ||
       visibleLoadRows[0] ||
       null,
     [visibleLoadRows, selectedLoadId]
@@ -248,6 +334,7 @@ export default function PerformancePage() {
 
   return (
     <div className="space-y-5">
+
       {/* Customers Roster */}
       <div
         style={{ backgroundColor: '#ffffff' }}
@@ -258,10 +345,12 @@ export default function PerformancePage() {
             <h2 className="m-0 text-lg font-extrabold text-[#0b1f33]">
               Customer Performance ({filteredCustomers.length})
             </h2>
+
             <p className="mt-0.5 text-xs text-slate-500">
-              Exact payment state shown · Done / Complete → Paid · Other states → Pending · Fixed 10%
+              Exact payment state shown · Done / Complete → Paid · Other states → Pending · Fixed 10% + {subPct}% of 10%
             </p>
           </div>
+
           <div className="flex w-full items-center gap-2 sm:w-auto">
             <input
               type="text"
@@ -270,6 +359,7 @@ export default function PerformancePage() {
               placeholder="Search customer..."
               className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs text-[#0b1f33] outline-none focus:border-[#0f766e] sm:w-56"
             />
+
             <button
               type="button"
               onClick={fetchCustomers}
@@ -287,21 +377,29 @@ export default function PerformancePage() {
         )}
 
         {loadingCustomers ? (
-          <div className="py-8 text-center text-sm text-slate-500">Loading customers...</div>
+          <div className="py-8 text-center text-sm text-slate-500">
+            Loading customers...
+          </div>
         ) : filteredCustomers.length === 0 ? (
-          <div className="py-8 text-center text-sm text-slate-400">No customers found.</div>
+          <div className="py-8 text-center text-sm text-slate-400">
+            No customers found.
+          </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filteredCustomers.map((c, idx) => {
               const isSelected = selectedCustomer?.id === c.id;
+
               return (
                 <button
                   key={c.id}
                   type="button"
                   onClick={() => {
                     setSelectedCustomerId(c.id);
+
                     if (c.loadRows[0]?.load?.id) {
-                      setSelectedLoadId(String(c.loadRows[0].load.id));
+                      setSelectedLoadId(
+                        String(c.loadRows[0].load.id)
+                      );
                     }
                   }}
                   className={`flex flex-col justify-between rounded-xl border p-4 text-left transition ${
@@ -316,10 +414,12 @@ export default function PerformancePage() {
                         <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#0b1f33] text-[10px] font-black text-white">
                           #{idx + 1}
                         </span>
+
                         <span className="truncate text-sm font-extrabold text-[#0b1f33]">
                           {c.name}
                         </span>
                       </div>
+
                       <div className="mt-1 text-xs text-slate-600">
                         <strong>{c.loadsCount}</strong> loads ·{' '}
                         <span className="font-bold text-[#1e3a8a]">
@@ -331,6 +431,7 @@ export default function PerformancePage() {
                         </span>
                       </div>
                     </div>
+
                     <span
                       className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${c.comment.tone}`}
                     >
@@ -340,10 +441,11 @@ export default function PerformancePage() {
 
                   <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-semibold">
                     <span className="rounded bg-emerald-50 px-2 py-0.5 text-emerald-700">
-                      Paid: ${c.paidPrice.toFixed(2)}
+                      Paid: ${c.paidPrice.toFixed(2)} (${c.paidTenPct.toFixed(2)})
                     </span>
+
                     <span className="rounded bg-orange-50 px-2 py-0.5 text-orange-800">
-                      Pending: ${c.pendingPrice.toFixed(2)}
+                      Pending: ${c.pendingPrice.toFixed(2)} (${c.pendingTenPct.toFixed(2)})
                     </span>
                   </div>
 
@@ -360,6 +462,7 @@ export default function PerformancePage() {
       {/* Selected Customer Details */}
       {selectedCustomer && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+
           {/* Left: Load Inspector */}
           <div
             style={{ backgroundColor: '#ffffff' }}
@@ -370,12 +473,14 @@ export default function PerformancePage() {
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   Load Inspector · {selectedCustomer.name}
                 </div>
+
                 <h3 className="m-0 text-base font-extrabold text-[#0b1f33]">
                   {activeLoadRow
                     ? `#${activeLoadRow.load.loadNumber || activeLoadRow.load.load_number || activeLoadRow.load.id}`
                     : 'No Load Selected'}
                 </h3>
               </div>
+
               {activeLoadRow && (
                 <span
                   className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${
@@ -394,14 +499,24 @@ export default function PerformancePage() {
               </div>
             ) : (
               <div className="mt-4 space-y-3 text-sm">
+
                 <div className="rounded-xl bg-[#10243e] p-4 text-white">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-[#fb923c]">
                     Customer: {selectedCustomer.name}
                   </div>
+
                   <div className="mt-1 text-base font-extrabold">
-                    {activeLoadRow.load.origin || activeLoadRow.load.pickup || activeLoadRow.load.pickup_location || '—'} →{' '}
-                    {activeLoadRow.load.destination || activeLoadRow.load.delivery || activeLoadRow.load.delivery_location || '—'}
+                    {activeLoadRow.load.origin ||
+                      activeLoadRow.load.pickup ||
+                      activeLoadRow.load.pickup_location ||
+                      '—'}{' '}
+                    →{' '}
+                    {activeLoadRow.load.destination ||
+                      activeLoadRow.load.delivery ||
+                      activeLoadRow.load.delivery_location ||
+                      '—'}
                   </div>
+
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
                     <span>Carrier: {activeLoadRow.carrierName}</span>
                     <span>Payment: {activeLoadRow.paymentState}</span>
@@ -409,42 +524,101 @@ export default function PerformancePage() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
+
                   <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-3">
                     <div className="text-[10px] font-bold uppercase text-indigo-700">
                       Total Load Price
                     </div>
+
                     <div className="mt-0.5 text-base font-extrabold tabular-nums text-[#1e3a8a]">
                       ${activeLoadRow.price.toFixed(2)}
                     </div>
                   </div>
+
                   <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-3">
                     <div className="text-[10px] font-bold uppercase text-[#0f766e]">
                       10% Load Share
                     </div>
+
                     <div className="mt-0.5 text-base font-extrabold tabular-nums text-[#0f766e]">
                       ${activeLoadRow.tenPct.toFixed(2)}
                     </div>
                   </div>
+
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
                     <div className="text-[10px] font-bold uppercase text-emerald-700">
                       Paid Price (10%)
                     </div>
+
                     <div className="mt-0.5 text-xs font-extrabold tabular-nums text-emerald-800">
                       ${activeLoadRow.paidPrice.toFixed(2)} (${activeLoadRow.paidTenPct.toFixed(2)})
                     </div>
                   </div>
+
                   <div className="rounded-lg border border-orange-200 bg-orange-50/60 p-3">
                     <div className="text-[10px] font-bold uppercase text-orange-700">
                       Pending Price (10%)
                     </div>
+
                     <div className="mt-0.5 text-xs font-extrabold tabular-nums text-[#ea580c]">
                       ${activeLoadRow.pendingPrice.toFixed(2)} (${activeLoadRow.pendingTenPct.toFixed(2)})
                     </div>
                   </div>
                 </div>
 
+                {/* Percentage Input - Visible Above Load Status */}
+                <div
+                  style={{
+                    display: 'flex',
+                    visibility: 'visible',
+                    width: '100%',
+                    minHeight: '48px',
+                    alignItems: 'center',
+                  }}
+                  className="!flex !visible w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-300 bg-gray-50 px-3.5 py-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      htmlFor="above-status-pct-input"
+                      className="font-bold text-gray-700"
+                    >
+                      New % of ${activeLoadRow.tenPct.toFixed(2)}:
+                    </label>
+
+                    <input
+                      id="above-status-pct-input"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      value={subPctInput}
+                      onChange={(e) => setSubPctInput(e.target.value)}
+                      placeholder="e.g. 20"
+                      style={{
+                        display: 'block',
+                        visibility: 'visible',
+                        width: '80px',
+                        minWidth: '80px',
+                        height: '32px',
+                        opacity: 1,
+                      }}
+                      className="!block !visible w-20 rounded border border-gray-400 bg-white px-2 py-1 text-xs font-extrabold text-gray-900 outline-none focus:border-gray-600"
+                    />
+
+                    <span className="font-bold text-gray-700">%</span>
+                  </div>
+
+                  <div className="text-sm font-extrabold tabular-nums text-gray-900">
+                    ${(activeLoadRow.tenPct * clampPct(subPctInput) / 100).toFixed(2)}
+                  </div>
+                </div>
+
+                {/* Load Status */}
                 <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-xs">
-                  <span className="font-semibold text-slate-500">Load Status</span>
+                  <span className="font-semibold text-slate-500">
+                    Load Status
+                  </span>
+
                   <span
                     className={`rounded-full border px-2.5 py-0.5 font-bold ${
                       STATUS_BADGE[activeLoadRow.load.status] ||
@@ -454,6 +628,7 @@ export default function PerformancePage() {
                     {activeLoadRow.load.status || 'Pending'}
                   </span>
                 </div>
+
               </div>
             )}
           </div>
@@ -468,6 +643,7 @@ export default function PerformancePage() {
                 <h3 className="m-0 text-base font-extrabold text-[#0b1f33]">
                   {selectedCustomer.name} — Loads ({visibleLoadRows.length})
                 </h3>
+
                 <p className="mt-0.5 text-xs text-slate-500">
                   Total:{' '}
                   <strong className="text-[#1e3a8a]">
@@ -477,13 +653,9 @@ export default function PerformancePage() {
                   <strong className="text-[#0f766e]">
                     ${selectedCustomer.totalTenPct.toFixed(2)}
                   </strong>{' '}
-                  · Paid:{' '}
-                  <strong className="text-emerald-700">
-                    ${selectedCustomer.paidPrice.toFixed(2)}
-                  </strong>{' '}
-                  · Pending:{' '}
-                  <strong className="text-[#ea580c]">
-                    ${selectedCustomer.pendingPrice.toFixed(2)}
+                  · {subPct}% of 10%:{' '}
+                  <strong className="text-purple-900">
+                    ${selectedCustomer.totalSubFromTen.toFixed(2)}
                   </strong>
                 </p>
               </div>
@@ -520,34 +692,56 @@ export default function PerformancePage() {
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Price</th>
                     <th className="px-4 py-3">10%</th>
+                    <th className="px-4 py-3">{subPct}% of 10%</th>
                   </tr>
                 </thead>
+
                 <tbody className="divide-y divide-slate-100">
                   {visibleLoadRows.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                      <td
+                        colSpan={7}
+                        className="px-4 py-6 text-center text-slate-400"
+                      >
                         No loads in {paymentTab} for {selectedCustomer.name}.
                       </td>
                     </tr>
                   ) : (
                     visibleLoadRows.map((row) => {
                       const isActive =
-                        String(row.load.id) === String(activeLoadRow?.load?.id);
+                        String(row.load.id) ===
+                        String(activeLoadRow?.load?.id);
+
                       return (
                         <tr
                           key={row.load.id}
-                          onClick={() => setSelectedLoadId(String(row.load.id))}
+                          onClick={() =>
+                            setSelectedLoadId(String(row.load.id))
+                          }
                           className={`cursor-pointer transition ${
-                            isActive ? 'bg-teal-50/80' : 'hover:bg-slate-50'
+                            isActive
+                              ? 'bg-teal-50/80'
+                              : 'hover:bg-slate-50'
                           }`}
                         >
                           <td className="whitespace-nowrap px-4 py-3 font-extrabold text-[#0b1f33]">
-                            #{row.load.loadNumber || row.load.load_number || row.load.id}
+                            #{row.load.loadNumber ||
+                              row.load.load_number ||
+                              row.load.id}
                           </td>
+
                           <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                            {row.load.origin || row.load.pickup || row.load.pickup_location || '—'} →{' '}
-                            {row.load.destination || row.load.delivery || row.load.delivery_location || '—'}
+                            {row.load.origin ||
+                              row.load.pickup ||
+                              row.load.pickup_location ||
+                              '—'}{' '}
+                            →{' '}
+                            {row.load.destination ||
+                              row.load.delivery ||
+                              row.load.delivery_location ||
+                              '—'}
                           </td>
+
                           <td className="whitespace-nowrap px-4 py-3">
                             <span
                               className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${
@@ -558,6 +752,7 @@ export default function PerformancePage() {
                               {row.paymentState}
                             </span>
                           </td>
+
                           <td className="whitespace-nowrap px-4 py-3">
                             <span
                               className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${
@@ -568,11 +763,17 @@ export default function PerformancePage() {
                               {row.load.status || 'Pending'}
                             </span>
                           </td>
+
                           <td className="whitespace-nowrap px-4 py-3 font-extrabold tabular-nums text-[#1e3a8a]">
                             ${row.price.toFixed(2)}
                           </td>
+
                           <td className="whitespace-nowrap px-4 py-3 font-bold tabular-nums text-[#0f766e]">
                             ${row.tenPct.toFixed(2)}
+                          </td>
+
+                          <td className="whitespace-nowrap px-4 py-3 font-bold tabular-nums text-purple-900">
+                            ${row.subFromTen.toFixed(2)}
                           </td>
                         </tr>
                       );
