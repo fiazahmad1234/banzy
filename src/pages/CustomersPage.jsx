@@ -22,6 +22,7 @@ export default function CustomersPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [loadLoading, setLoadLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -127,6 +128,48 @@ export default function CustomersPage() {
     setSaving(false);
   }
 
+  async function deleteCustomer(customer) {
+    setError('');
+    setSuccess('');
+
+    const confirmed = window.confirm(
+      `Delete "${customer.name}" and all of their linked loads? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(customer.id);
+
+    // Optional: remove linked loads first if your FK does not have ON DELETE CASCADE.
+    const { error: loadsError } = await supabase
+      .from('loads')
+      .delete()
+      .eq('customer_id', customer.id);
+
+    if (loadsError) {
+      setError(loadsError.message);
+      setDeletingId(null);
+      return;
+    }
+
+    const { error: deleteError } = await supabase
+      .from('customers')
+      .delete()
+      .eq('id', customer.id);
+
+    if (deleteError) {
+      setError(deleteError.message);
+    } else {
+      setCustomers(prev => prev.filter(item => item.id !== customer.id));
+      if (selectedCustomer?.id === customer.id) {
+        setSelectedCustomer(null);
+        setLoads([]);
+      }
+      setSuccess(`Deleted "${customer.name}" and its linked loads.`);
+    }
+
+    setDeletingId(null);
+  }
+
   const filteredCustomers = useMemo(() => {
     const q = search.toLowerCase().trim();
 
@@ -173,9 +216,9 @@ export default function CustomersPage() {
       {/* Header */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Customers Management</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Sale-Man</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Manage customers and their booked loads.
+            Manage Sale Man and their booked loads.
           </p>
         </div>
 
@@ -184,7 +227,7 @@ export default function CustomersPage() {
           onClick={fetchCustomers}
           className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
         >
-          Refresh Customers
+          Refresh Sale-Man
         </button>
       </div>
 
@@ -222,7 +265,7 @@ export default function CustomersPage() {
 
       {/* Add Customer */}
       <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="mb-5 text-lg font-bold text-slate-900">Add New Customer</h2>
+        <h2 className="mb-5 text-lg font-bold text-slate-900">Add New Sale Man</h2>
 
         <form onSubmit={addCustomer}>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -288,7 +331,7 @@ export default function CustomersPage() {
       <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold text-slate-900">
-            All Customers ({filteredCustomers.length})
+            All Sale Man ({filteredCustomers.length})
           </h2>
 
           <input
@@ -317,30 +360,45 @@ export default function CustomersPage() {
               </thead>
 
               <tbody>
-                {filteredCustomers.map(customer => (
-                  <tr
-                    key={customer.id}
-                    className={`border-b border-slate-100 ${
-                      selectedCustomer?.id === customer.id
-                        ? 'bg-orange-50'
-                        : 'hover:bg-slate-50'
-                    }`}
-                  >
-                    <td className="p-3 font-semibold text-slate-800">{customer.name}</td>
-                    <td className="p-3">{display(customer.email)}</td>
-                    <td className="p-3">{display(customer.phone)}</td>
-                    <td className="p-3">{display(customer.city)}</td>
-                    <td className="p-3">
-                      <button
-                        type="button"
-                        onClick={() => fetchCustomerLoads(customer)}
-                        className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-orange-500"
-                      >
-                        View Loads
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {filteredCustomers.map(customer => {
+                  const isDeleting = deletingId === customer.id;
+
+                  return (
+                    <tr
+                      key={customer.id}
+                      className={`border-b border-slate-100 ${
+                        selectedCustomer?.id === customer.id
+                          ? 'bg-orange-50'
+                          : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <td className="p-3 font-semibold text-slate-800">{customer.name}</td>
+                      <td className="p-3">{display(customer.email)}</td>
+                      <td className="p-3">{display(customer.phone)}</td>
+                      <td className="p-3">{display(customer.city)}</td>
+                      <td className="p-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => fetchCustomerLoads(customer)}
+                            className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-orange-500"
+                          >
+                            View Loads
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => deleteCustomer(customer)}
+                            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {isDeleting ? 'Deleting...' : 'Delete'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -350,7 +408,7 @@ export default function CustomersPage() {
       {/* Customer Load History */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-5">
-          <h2 className="text-lg font-bold text-slate-900">Customer Load History</h2>
+          <h2 className="text-lg font-bold text-slate-900">Sale-Man Load History</h2>
 
           {selectedCustomer ? (
             <p className="mt-1 text-sm text-slate-500">
@@ -358,7 +416,7 @@ export default function CustomersPage() {
             </p>
           ) : (
             <p className="mt-1 text-sm text-slate-500">
-              Select a customer above to view their booked loads.
+              Select a sale-man above to view their booked loads.
             </p>
           )}
         </div>
