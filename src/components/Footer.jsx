@@ -63,8 +63,7 @@ export default function Footer() {
                 href="mailto:dispatch@benzylogistics.com"
                 className="text-slate-200 no-underline hover:text-teal-300"
               >
-                dispatch@benzylogistics.com
-              </a>
+fiazahmad13072@gmail.com              </a>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-teal-400">☎</span>
@@ -72,7 +71,7 @@ export default function Footer() {
                 href="tel:+18005550194"
                 className="text-slate-200 no-underline hover:text-teal-300"
               >
-                +1 (800) 555-0194
+                +92 (0306) 7098-742
               </a>
             </div>
             <p className="m-0 pt-1 text-xs text-slate-400">

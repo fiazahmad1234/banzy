@@ -14,6 +14,9 @@ export default function CustomersPage() {
   const [loads, setLoads] = useState([]);
 
   const [form, setForm] = useState(initialForm);
+  const [editingCustomer, setEditingCustomer] = useState(null);
+  const [editForm, setEditForm] = useState(initialForm);
+
   const [search, setSearch] = useState('');
   const [loadSearch, setLoadSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -22,6 +25,7 @@ export default function CustomersPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [loadLoading, setLoadLoading] = useState(false);
   const [error, setError] = useState('');
@@ -128,6 +132,68 @@ export default function CustomersPage() {
     setSaving(false);
   }
 
+  function startEditing(customer) {
+    setError('');
+    setSuccess('');
+    setEditingCustomer(customer);
+    setEditForm({
+      name: customer.name || '',
+      email: customer.email || '',
+      phone: customer.phone || '',
+      city: customer.city || '',
+    });
+  }
+
+  function cancelEditing() {
+    setEditingCustomer(null);
+    setEditForm(initialForm);
+  }
+
+  async function saveCustomerEdit(e) {
+    e.preventDefault();
+    if (!editingCustomer) return;
+
+    setError('');
+    setSuccess('');
+
+    if (!editForm.name.trim()) {
+      setError('Sale-Man name is required.');
+      return;
+    }
+
+    setUpdating(true);
+
+    const payload = {
+      name: editForm.name.trim(),
+      email: editForm.email.trim() || null,
+      phone: editForm.phone.trim() || null,
+      city: editForm.city.trim() || null,
+    };
+
+    const { data, error: updateError } = await supabase
+      .from('customers')
+      .update(payload)
+      .eq('id', editingCustomer.id)
+      .select()
+      .single();
+
+    if (updateError) {
+      setError(updateError.message);
+    } else {
+      setCustomers(prev =>
+        prev.map(item => (item.id === editingCustomer.id ? data : item))
+      );
+      if (selectedCustomer?.id === editingCustomer.id) {
+        setSelectedCustomer(data);
+      }
+      setSuccess(`Updated "${data.name}" successfully.`);
+      setEditingCustomer(null);
+      setEditForm(initialForm);
+    }
+
+    setUpdating(false);
+  }
+
   async function deleteCustomer(customer) {
     setError('');
     setSuccess('');
@@ -160,6 +226,9 @@ export default function CustomersPage() {
       setError(deleteError.message);
     } else {
       setCustomers(prev => prev.filter(item => item.id !== customer.id));
+      if (editingCustomer?.id === customer.id) {
+        cancelEditing();
+      }
       if (selectedCustomer?.id === customer.id) {
         setSelectedCustomer(null);
         setLoads([]);
@@ -234,7 +303,7 @@ export default function CustomersPage() {
       {/* Stats */}
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm text-slate-500">Total Customers</p>
+          <p className="text-sm text-slate-500">Total Sale-Man</p>
           <h2 className="mt-2 text-3xl font-bold text-slate-900">{customers.length}</h2>
         </div>
 
@@ -388,6 +457,14 @@ export default function CustomersPage() {
 
                           <button
                             type="button"
+                            onClick={() => startEditing(customer)}
+                            className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-500 hover:text-white"
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
                             disabled={isDeleting}
                             onClick={() => deleteCustomer(customer)}
                             className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
@@ -404,6 +481,81 @@ export default function CustomersPage() {
           </div>
         )}
       </section>
+
+      {/* Edit Modal */}
+      {editingCustomer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h2 className="mb-1 text-lg font-bold text-slate-900">Edit Sale-Man</h2>
+            <p className="mb-5 text-sm text-slate-500">
+              Update details for <strong>{editingCustomer.name}</strong>.
+            </p>
+
+            <form onSubmit={saveCustomerEdit} className="space-y-4">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">
+                  Full Name *
+                </label>
+                <input
+                  required
+                  value={editForm.name}
+                  onChange={e => setEditForm({ ...editForm, name: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">Email</label>
+                <input
+                  type="email"
+                  value={editForm.email}
+                  onChange={e => setEditForm({ ...editForm, email: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  value={editForm.phone}
+                  onChange={e => setEditForm({ ...editForm, phone: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">City</label>
+                <input
+                  value={editForm.city}
+                  onChange={e => setEditForm({ ...editForm, city: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={cancelEditing}
+                  disabled={updating}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={updating}
+                  className="rounded-lg bg-orange-500 px-5 py-2 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-60"
+                >
+                  {updating ? 'Updating...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Customer Load History */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

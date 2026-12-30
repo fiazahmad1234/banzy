@@ -343,7 +343,7 @@ export default function PerformancePage() {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="m-0 text-lg font-extrabold text-[#0b1f33]">
-              Customer Performance ({filteredCustomers.length})
+              Sale-Man Performance ({filteredCustomers.length})
             </h2>
 
             <p className="mt-0.5 text-xs text-slate-500">
@@ -502,7 +502,7 @@ export default function PerformancePage() {
 
                 <div className="rounded-xl bg-[#10243e] p-4 text-white">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-[#fb923c]">
-                    Customer: {selectedCustomer.name}
+                    Sale-Man {selectedCustomer.name}
                   </div>
 
                   <div className="mt-1 text-base font-extrabold">
