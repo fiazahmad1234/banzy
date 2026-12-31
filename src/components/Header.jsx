@@ -55,6 +55,7 @@ export default function Header() {
 
   return (
     <>
+  
       {/* Website Switcher - Top Bar */}
       <div className="w-full border-b border-white/10 bg-[#071525] text-white">
         <div className="mx-auto flex max-w-[1560px] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-7">
@@ -64,6 +65,16 @@ export default function Header() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+
+
+              <a
+              href="https://truct.free.nf/?i=1/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-md border border-teal-500/30 bg-teal-500/10 px-3 py-1.5 text-xs font-bold text-teal-300 transition hover:bg-teal-500/20"
+            >
+              truct infinite ↗
+            </a>
 
             <a
               href="https://email-app-liart-one.vercel.app//"
