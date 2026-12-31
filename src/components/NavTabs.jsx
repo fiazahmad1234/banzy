@@ -11,7 +11,10 @@ const TABS = [
   { to: '/loads', label: 'Loads', module: 'loads' },
 
   { to: '/performance', label: 'Own Performance', module: null },
+      { to: '/Nexora', label: 'Nexora', module: 'Nexora' },
+
   { to: '/access', label: 'Access & Permissions', module: 'access' },
+
 ];
 
 export default function NavTabs() {

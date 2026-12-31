@@ -12,6 +12,8 @@ import CarriersPage from './pages/CarriersPage';
 import PerformancePage from './pages/PerformancePage';
 import AccessPage from './pages/AccessPage';
 import CustomersPage from './pages/CustomersPage';
+import Nexora from './pages/Nexora';
+
 
 function Shell({ children }) {
   return (
@@ -35,7 +37,9 @@ export default function App() {
           <Route path="/carriers" element={<Guard module="carriers" action="view"><Shell><CarriersPage /></Shell></Guard>} />
           <Route path="/performance" element={<Guard><Shell><PerformancePage /></Shell></Guard>} />
           <Route path="/access" element={<Guard module="access" action="view"><Shell><AccessPage /></Shell></Guard>} />
-                    <Route path="/access" element={<Guard module="access" action="view"><Shell><AccessPage /></Shell></Guard>} />
+          <Route path="/access" element={<Guard module="access" action="view"><Shell><AccessPage /></Shell></Guard>} />
+          <Route path="/Nexora" element={<Guard module="Nexora" action="view"><Shell><Nexora /></Shell></Guard>} />
+
 
           <Route path="/customers" element={<Guard module="access" action="view"><Shell><CustomersPage /></Shell></Guard>} />
 
